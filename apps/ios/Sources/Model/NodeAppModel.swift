@@ -211,6 +211,7 @@ final class NodeAppModel {
 
     private var mainSessionBaseKey: String = "main"
     private var focusedChatSessionKey: String?
+    @ObservationIgnored private var readAcknowledgedChatSessionKey: String?
     var selectedAgentId: String?
     var gatewayDefaultAgentId: String?
     var gatewayAgents: [AgentSummary] = []
@@ -2273,9 +2274,37 @@ extension NodeAppModel {
         self.mainSessionKey
     }
 
-    func openChat(sessionKey: String?) {
+    func openChat(sessionKey: String?, unread: Bool = false) {
         self.focusChatSession(sessionKey)
+        let activeKey = self.chatSessionKey
+        if self.readAcknowledgedChatSessionKey != activeKey {
+            self.readAcknowledgedChatSessionKey = nil
+        }
+        if unread {
+            self.acknowledgeChatSessionReadIfNeeded(activeKey)
+        }
         self.openChatRequestID &+= 1
+    }
+
+    private func acknowledgeChatSessionReadIfNeeded(_ sessionKey: String) {
+        guard self.readAcknowledgedChatSessionKey != sessionKey else { return }
+        self.readAcknowledgedChatSessionKey = sessionKey
+        let transport = self.makeChatTransport()
+        Task { @MainActor in
+            do {
+                try await transport.patchSession(
+                    key: sessionKey,
+                    label: nil,
+                    category: nil,
+                    pinned: nil,
+                    archived: nil,
+                    unread: false)
+            } catch {
+                if self.readAcknowledgedChatSessionKey == sessionKey {
+                    self.readAcknowledgedChatSessionKey = nil
+                }
+            }
+        }
     }
 
     func focusChatSession(_ sessionKey: String?) {

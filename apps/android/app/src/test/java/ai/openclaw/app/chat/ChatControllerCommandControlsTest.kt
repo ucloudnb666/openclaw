@@ -81,14 +81,24 @@ class ChatControllerCommandControlsTest {
 
       controller.handleGatewayEvent("health", null)
       advanceUntilIdle()
-      assertEquals(listOf("/model"), controller.commands.value.single().textAliases)
+      assertEquals(
+        listOf("/model"),
+        controller.commands.value
+          .single()
+          .textAliases,
+      )
 
       controller.onDisconnected("gateway closed")
       assertEquals(emptyList<ChatCommandEntry>(), controller.commands.value)
 
       controller.handleGatewayEvent("health", null)
       advanceUntilIdle()
-      assertEquals(listOf("/model"), controller.commands.value.single().textAliases)
+      assertEquals(
+        listOf("/model"),
+        controller.commands.value
+          .single()
+          .textAliases,
+      )
       assertEquals(2, requests.count { it.first == "commands.list" })
     }
 
@@ -141,11 +151,21 @@ class ChatControllerCommandControlsTest {
 
       controller.handleGatewayEvent("health", null)
       advanceUntilIdle()
-      assertEquals(listOf("/main"), controller.commands.value.single().textAliases)
+      assertEquals(
+        listOf("/main"),
+        controller.commands.value
+          .single()
+          .textAliases,
+      )
 
       controller.switchSession("agent:ops:dashboard:parent")
       advanceUntilIdle()
-      assertEquals(listOf("/ops"), controller.commands.value.single().textAliases)
+      assertEquals(
+        listOf("/ops"),
+        controller.commands.value
+          .single()
+          .textAliases,
+      )
 
       val commandRequests = requests.filter { it.first == "commands.list" }
       assertTrue(commandRequests.any { it.second.orEmpty().contains("\"agentId\":\"main\"") })
@@ -217,6 +237,117 @@ class ChatControllerCommandControlsTest {
 
       val create = requests.first { it.first == "sessions.create" }
       assertTrue(create.second.orEmpty().contains("\"worktree\":true"))
+    }
+
+  @Test
+  fun sessionMutationsSendGatewayContractsAndRefresh() =
+    runTest {
+      val requests = mutableListOf<Pair<String, String?>>()
+      val controller =
+        ChatController(
+          scope = this,
+          json = json,
+          requestGateway = { method, paramsJson ->
+            requests += method to paramsJson
+            if (method == "sessions.list") """{"sessions":[]}""" else "{}"
+          },
+        )
+
+      controller.patchSession(
+        key = "main",
+        clearLabel = true,
+        clearCategory = true,
+        pinned = true,
+        archived = false,
+        unread = true,
+      )
+      controller.deleteSession("main")
+
+      val patch = requests.first { it.first == "sessions.patch" }.second.orEmpty()
+      assertTrue(patch.contains("\"key\":\"main\""))
+      assertTrue(patch.contains("\"label\":null"))
+      assertTrue(patch.contains("\"category\":null"))
+      assertTrue(patch.contains("\"pinned\":true"))
+      assertTrue(patch.contains("\"archived\":false"))
+      assertTrue(patch.contains("\"unread\":true"))
+
+      val delete = requests.first { it.first == "sessions.delete" }.second.orEmpty()
+      assertTrue(delete.contains("\"key\":\"main\""))
+      assertTrue(delete.contains("\"deleteTranscript\":true"))
+      assertEquals(2, requests.count { it.first == "sessions.list" })
+    }
+
+  @Test
+  fun forkSessionReturnsCreatedKeyAndRefreshesActiveSessions() =
+    runTest {
+      val requests = mutableListOf<Pair<String, String?>>()
+      val controller =
+        ChatController(
+          scope = this,
+          json = json,
+          requestGateway = { method, paramsJson ->
+            requests += method to paramsJson
+            when (method) {
+              "sessions.create" -> """{"session":{"key":"agent:main:forked"}}"""
+              "sessions.list" -> """{"sessions":[]}"""
+              else -> "{}"
+            }
+          },
+        )
+
+      val key = controller.forkSession("main")
+
+      assertEquals("agent:main:forked", key)
+      val create = requests.first { it.first == "sessions.create" }.second.orEmpty()
+      assertTrue(create.contains("\"parentSessionKey\":\"main\""))
+      assertTrue(create.contains("\"fork\":true"))
+      assertTrue(requests.any { it.first == "sessions.list" })
+      assertEquals(
+        false,
+        requests
+          .last { it.first == "sessions.list" }
+          .second
+          .orEmpty()
+          .contains("\"archived\""),
+      )
+    }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun archivedSessionListAndOpenUnreadSessionUsePatchContracts() =
+    runTest {
+      val requests = mutableListOf<Pair<String, String?>>()
+      val controller =
+        ChatController(
+          scope = this,
+          json = json,
+          requestGateway = { method, paramsJson ->
+            requests += method to paramsJson
+            when (method) {
+              "sessions.list" -> """{"sessions":[{"key":"main","unread":true}]}"""
+              else -> "{}"
+            }
+          },
+        )
+
+      controller.refreshSessions(archived = true)
+      advanceUntilIdle()
+      assertTrue(
+        requests
+          .first { it.first == "sessions.list" }
+          .second
+          .orEmpty()
+          .contains("\"archived\":true"),
+      )
+
+      controller.switchSession("main")
+      advanceUntilIdle()
+      controller.switchSession("main")
+      advanceUntilIdle()
+
+      val patch = requests.single { it.first == "sessions.patch" }.second.orEmpty()
+      assertTrue(patch.contains("\"key\":\"main\""))
+      assertTrue(patch.contains("\"unread\":false"))
     }
 
   @Test
