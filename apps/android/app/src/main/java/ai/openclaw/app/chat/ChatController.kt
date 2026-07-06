@@ -132,7 +132,9 @@ class ChatController internal constructor(
   private var commandsAgentId: String? = null
   private var sessionsListArchived = false
 
-  // Stale session events can reassert unread; acknowledge at most once per selected-session visit.
+  // One acknowledgement per unread episode: the pending flag clears when the
+  // server-confirmed read (unread=false) arrives, so fresh activity on the open
+  // session re-acknowledges without patch loops (lastReadAt is stamped server-side).
   private var unreadPatchSessionKey: String? = null
   private var unreadPatchRequested = false
 
@@ -417,12 +419,7 @@ class ChatController internal constructor(
       unreadPatchSessionKey = key
       unreadPatchRequested = false
     }
-    val entry = _sessions.value.firstOrNull { it.key == key }
-    if (entry?.unread == true && !unreadPatchRequested) {
-      unreadPatchRequested = true
-      _sessions.value = _sessions.value.map { if (it.key == key) it.copy(unread = false) else it }
-      scope.launch { patchSession(key = key, unread = false) }
-    }
+    acknowledgeUnreadIfNeeded(key, _sessions.value.firstOrNull { it.key == key })
     if (key == _sessionKey.value) return
     val generation = beginHistoryLoad(key, clearMessages = true)
     scope.launch {
@@ -993,6 +990,13 @@ class ChatController internal constructor(
               .any { session -> session.key == activeSessionKey }
           activeSessionKey.takeIf { result.isTruncated || activeOutsideLocalWindow }
         }
+      unreadPatchSessionKey?.let { trackedKey ->
+        acknowledgeUnreadIfNeeded(
+          key = trackedKey,
+          entry = result.sessions.firstOrNull { it.key == trackedKey },
+          requireActive = true,
+        )
+      }
       if (!archived) {
         persistSessions(requestCacheScope, result.sessions, retainedSessionKey)
       }
@@ -1856,19 +1860,47 @@ class ChatController internal constructor(
   ) {
     val current = _sessions.value
     val index = current.indexOfFirst { it.key == entry.key }
+    var applied = entry
     _sessions.value =
       if (index >= 0) {
         current.toMutableList().also {
-          it[index] =
+          applied =
             mergeChatSessionEntry(
               existing = it[index],
               next = entry,
               preserveExistingContextUsageWithoutTotal = preserveExistingContextUsageWithoutTotal,
             )
+          it[index] = applied
         }
       } else {
         listOf(entry) + current
       }
+    acknowledgeUnreadIfNeeded(applied.key, applied, requireActive = true)
+  }
+
+  /**
+   * Acknowledges unread state for the visited session at most once per unread episode: the
+   * pending flag resets when the server-confirmed read (unread=false) is observed, so a run
+   * finishing while the session stays open re-acknowledges without patch loops (the gateway
+   * stamps lastReadAt server-side, which makes the exchange convergent).
+   */
+  private fun acknowledgeUnreadIfNeeded(
+    key: String,
+    entry: ChatSessionEntry?,
+    requireActive: Boolean = false,
+  ) {
+    if (key.isEmpty() || key != unreadPatchSessionKey) return
+    if (entry?.unread == false) {
+      unreadPatchRequested = false
+      return
+    }
+    if (entry?.unread != true || unreadPatchRequested) return
+    // switchSession acknowledges before _sessionKey updates; background upserts only
+    // re-acknowledge the session that is currently open.
+    if (requireActive && key != _sessionKey.value) return
+    unreadPatchRequested = true
+    _sessions.value = _sessions.value.map { if (it.key == key) it.copy(unread = false) else it }
+    scope.launch { patchSession(key = key, unread = false) }
   }
 
   private fun removeSessionEntry(sessionKey: String?) {

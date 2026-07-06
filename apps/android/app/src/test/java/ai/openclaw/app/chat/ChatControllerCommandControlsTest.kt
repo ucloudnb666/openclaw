@@ -350,6 +350,52 @@ class ChatControllerCommandControlsTest {
       assertTrue(patch.contains("\"unread\":false"))
     }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun openSessionReacknowledgesUnreadOncePerEpisode() =
+    runTest {
+      val requests = mutableListOf<Pair<String, String?>>()
+      val controller =
+        ChatController(
+          scope = this,
+          json = json,
+          requestGateway = { method, paramsJson ->
+            requests += method to paramsJson
+            when (method) {
+              "sessions.list" -> """{"sessions":[{"key":"main","unread":false}]}"""
+              else -> "{}"
+            }
+          },
+        )
+
+      controller.refreshSessions()
+      advanceUntilIdle()
+      controller.switchSession("main")
+      advanceUntilIdle()
+      assertEquals(0, requests.count { it.first == "sessions.patch" })
+
+      // A run completes while the session stays open: the gateway flags it unread again.
+      controller.handleGatewayEvent(
+        "sessions.changed",
+        """{"sessionKey":"main","session":{"key":"main","unread":true}}""",
+      )
+      advanceUntilIdle()
+      assertEquals(1, requests.count { it.first == "sessions.patch" })
+
+      // Server-confirmed read resets the episode; a stale duplicate must not re-patch.
+      controller.handleGatewayEvent(
+        "sessions.changed",
+        """{"sessionKey":"main","session":{"key":"main","unread":false}}""",
+      )
+      advanceUntilIdle()
+      controller.handleGatewayEvent(
+        "sessions.changed",
+        """{"sessionKey":"main","session":{"key":"main","unread":true}}""",
+      )
+      advanceUntilIdle()
+      assertEquals(2, requests.count { it.first == "sessions.patch" })
+    }
+
   @Test
   fun startNewChatWithoutLoadedParentCreatesFirstSession() =
     runTest {

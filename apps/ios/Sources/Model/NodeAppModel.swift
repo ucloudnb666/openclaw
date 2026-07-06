@@ -2286,6 +2286,23 @@ extension NodeAppModel {
         self.openChatRequestID &+= 1
     }
 
+    /// One acknowledgement per unread episode: the guard clears when a fresh
+    /// snapshot confirms the read (unread != true), so a run finishing while the
+    /// session stays open re-acknowledges without patch loops (the gateway stamps
+    /// lastReadAt server-side, which makes the exchange convergent).
+    func reconcileChatSessionReadState(_ entries: [OpenClawChatSessionEntry]) {
+        guard let acknowledgedKey = self.readAcknowledgedChatSessionKey,
+              let entry = entries.first(where: { $0.key == acknowledgedKey })
+        else { return }
+        if entry.unread != true {
+            self.readAcknowledgedChatSessionKey = nil
+            return
+        }
+        guard acknowledgedKey == self.chatSessionKey else { return }
+        self.readAcknowledgedChatSessionKey = nil
+        self.acknowledgeChatSessionReadIfNeeded(acknowledgedKey)
+    }
+
     private func acknowledgeChatSessionReadIfNeeded(_ sessionKey: String) {
         guard self.readAcknowledgedChatSessionKey != sessionKey else { return }
         self.readAcknowledgedChatSessionKey = sessionKey

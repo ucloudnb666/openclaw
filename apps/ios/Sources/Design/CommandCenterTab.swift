@@ -489,6 +489,7 @@ struct CommandCenterTab: View {
             let transport = self.appModel.makeChatTransport()
             let response = try await transport.listSessions(limit: Self.recentSessionsFetchLimit)
             self.applySessions(response.sessions)
+            self.appModel.reconcileChatSessionReadState(response.sessions)
             await self.appModel.storeCachedChatSessions(response.sessions)
         } catch {
             await self.applyCachedSessions()
@@ -973,6 +974,7 @@ struct CommandSessionsScreen: View {
             guard requestsArchived == self.showArchived else { return }
             self.sessions = response.sessions
             if !requestsArchived {
+                self.appModel.reconcileChatSessionReadState(response.sessions)
                 await self.appModel.storeCachedChatSessions(response.sessions)
             }
         } catch {
