@@ -1,11 +1,15 @@
 {
-  "fallbackKeys": [],
-  "generatedAt": "2026-07-06T09:21:34.943Z",
+  "fallbackKeys": [
+    "chat.sendShortcut",
+    "chat.sendShortcutEnter",
+    "chat.sendShortcutModifierEnter"
+  ],
+  "generatedAt": "2026-07-06T09:49:25.238Z",
   "locale": "ru",
   "model": "gpt-5.5",
   "provider": "openai",
-  "sourceHash": "381f9f73b875deb0e09af2ce62c11d51793699505682531936a8ee4023ca5e0e",
-  "totalKeys": 1565,
+  "sourceHash": "ffe21dc940265a1e71007d2df4688bfbfa8fc35f1082f71595e8f4b1d01e90e4",
+  "totalKeys": 1568,
   "translatedKeys": 1565,
   "workflow": 1
 }
