@@ -1533,6 +1533,13 @@ export const de: TranslationMap = {
     updateNow: "Jetzt aktualisieren",
     dismissUpdateBanner: "Update-Banner ausblenden",
     switchedSession: "Zu {session} gewechselt",
+    splitView: {
+      open: "Geteilte Ansicht öffnen",
+      splitRight: "Nach rechts teilen",
+      splitDown: "Nach unten teilen",
+      closePane: "Bereich schließen",
+      sessionSelect: "Bereichssitzung",
+    },
     sidebar: {
       allSessions: "Alle Sitzungen",
     },
